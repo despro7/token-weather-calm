@@ -1,0 +1,14 @@
+Token Weather Calm
+
+This product is based on Token Weather Usage by Eric Cologni
+(https://github.com/augiefra/claude-mods, Apache License 2.0),
+itself written after Anthropic's Token Weather example
+(https://github.com/anthropics/claude-code-playground, Apache License 2.0,
+Copyright 2026 Anthropic PBC), HolyGrail's usage-meter
+(https://github.com/HolyGrail/claude-mods) and Daniel San's prompt-cache-control
+(https://github.com/davila7/claude-code-templates, MIT).
+
+Changes in this version: a new drawing (one neutral strip above the prompt, color
+only for status, hover cards, a details card with bars, a cache ring and a cost
+split), Ukrainian labels, and French labels removed. The data logic (context,
+limits, prompt cache, prices, agents) is the original's.

@@ -1,0 +1,6 @@
+{
+  "name": "token-weather-calm",
+  "owner": { "name": "despro7" },
+  "description": "Token Weather Calm: a quiet usage strip above the Claude Code prompt.",
+  "plugins": [{ "name": "token-weather-calm", "source": "./" }]
+}

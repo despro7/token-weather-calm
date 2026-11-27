@@ -1,0 +1,16 @@
+{
+  "name": "token-weather-calm",
+  "version": "0.1.0",
+  "displayName": "Token Weather Calm",
+  "description": "One quiet strip above the prompt: context, 5-hour and 7-day limits, prompt cache, cost and agents. Neutral until something needs attention, details on hover, a full popover on demand. Ukrainian and English labels. Based on Token Weather Usage (Eric Cologni, Apache-2.0).",
+  "license": "Apache-2.0",
+  "keywords": ["mod", "usage", "rate-limits", "prompt-cache", "context", "token-weather"],
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Мова / Language",
+      "description": "uk (українська), en (English) or auto (follows LC_ALL, LC_MESSAGES or LANG; Ukrainian when none is set).",
+      "default": "uk"
+    }
+  }
+}
