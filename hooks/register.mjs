@@ -63,6 +63,7 @@ const TEXT = {
       window: (tokens, window, percent, word) => `${tokens} of ${window} (${percent}) · ${word}`,
       turns: (list) => `Last prompts added: ${list}`,
       limit: (label, used, elapsed) => `${label}: ${used} used${elapsed ? `, ${elapsed} of the time elapsed` : ""}`,
+      used: (used, elapsed) => `${used} used${elapsed ? `, ${elapsed} of the time elapsed` : ""}`,
       pace: (tone, points) =>
         points <= 0 ? `On pace: ${-points} points of margin.` : tone === "calm" ? `Close to pace: ${points} points ahead of time.` : tone === "fast" ? `Ahead of time by ${points} points.` : `Too fast: ${points} points ahead of time.`,
       resets: (when, at) => `Resets in ${when}${at ? `, at ${at}` : ""}.`,
@@ -135,6 +136,7 @@ const TEXT = {
       window: (tokens, window, percent, word) => `${tokens} з ${window} (${percent}) · ${word}`,
       turns: (list) => `Останні промпти додали: ${list}`,
       limit: (label, used, elapsed) => `${label}: використано ${used}${elapsed ? `, минуло ${elapsed} часу` : ""}`,
+      used: (used, elapsed) => `використано ${used}${elapsed ? `, минуло ${elapsed} часу` : ""}`,
       pace: (tone, points) =>
         points <= 0 ? `У темпі: запас ${-points} п.` : tone === "calm" ? `Майже в темпі: на ${points} п. попереду часу.` : tone === "fast" ? `Випереджаєш час на ${points} п.` : `Надто швидко: на ${points} п. попереду часу.`,
       resets: (when, at) => `Скидання через ${when}${at ? `, о ${at}` : ""}.`,
@@ -245,8 +247,34 @@ let detailsOpen = false;
 
 // Hover cards: hidden until the pointer is over the segment, drawn above the strip, in the theme's
 // own background and outline colors. No key: a keyed Box would scope its own hover.
-function hoverCard(Box, Text, tip) {
-  const lines = String(tip).split("\n").filter(Boolean);
+// As in Figma ("Claude UI"): a bold title with the section's icon, the reading right under it,
+// then the verdict, then the reset time dimmed; a few pixels of air between those groups.
+// tip: { title, icon, lead: [], body: [], foot: [] }, or plain lines ("\n"-joined).
+const TIP_ICON = 16;
+const TIP_AIR = 6;
+function hoverCard({ Box, Text, Svg }, tip) {
+  const card = typeof tip === "string" ? { lead: tip.split("\n") } : tip;
+  const groups = [card.lead, card.body, card.foot].map((g) => (g ?? []).filter(Boolean));
+  const children = [];
+  if (card.title) {
+    children.push(
+      Box({
+        key: "head",
+        flexDirection: "row",
+        columnGap: 1,
+        alignItems: "center",
+        children: [
+          ...(card.icon && Svg ? [Svg({ key: "i", source: svgBox(24, 24, card.icon), alt: card.title, width: TIP_ICON, height: TIP_ICON })] : []),
+          Text({ key: "x", weight: "bold", children: card.title }),
+        ],
+      }),
+    );
+  }
+  groups.forEach((lines, g) => {
+    if (lines.length === 0) return;
+    if (g > 0 && children.length > 1 && Svg) children.push(Svg({ key: "air" + g, source: svgBox(1, TIP_AIR, ""), alt: " ", height: TIP_AIR }));
+    lines.forEach((line, i) => children.push(Text({ key: `t${g}-${i}`, ...(g === 2 ? { dimColor: true } : {}), children: line })));
+  });
   return Box({
     position: "absolute",
     bottom: 1,
@@ -254,12 +282,12 @@ function hoverCard(Box, Text, tip) {
     display: "none",
     hover: { display: "flex" },
     flexDirection: "column",
-    paddingX: 1,
-    paddingY: 0,
+    paddingX: 2,
+    paddingY: 1,
     borderStyle: "round",
     borderColor: "subtle",
     backgroundColor: "background",
-    children: lines.map((line, i) => Text({ key: "t" + i, children: line })),
+    children,
   });
 }
 
@@ -826,18 +854,24 @@ function contextTone(percent) {
 
 // Drawn gauge: a thin track, filled to the share used (grey while on pace, amber or red when
 // ahead of time), with a tick where the elapsed time stands.
+// The time elapsed: a small triangle over the bar pointing down at it (Figma "Claude UI"), not a
+// tick drawn across the fill. The drawing keeps the same air under the bar, so the bar stays centred.
+const PACE_MARK = { width: 6, height: 4 };
+const GAUGE_BOX = GAUGE.height + 2 * PACE_MARK.height;
 function svgGauge(g) {
   const { width, height } = GAUGE;
   const r = height / 2;
+  const top = PACE_MARK.height;
   const used = (bound(g.used) / 100) * width;
   const fill = g.tone === "calm" ? FILL : SVG_TONE[g.tone];
-  let body = `<rect width="${width}" height="${height}" rx="${r}" fill="${TRACK}"/>`;
-  if (used > 0) body += `<rect width="${Math.max(used, height).toFixed(1)}" height="${height}" rx="${r}" fill="${fill}"/>`;
+  let body = `<rect y="${top}" width="${width}" height="${height}" rx="${r}" fill="${TRACK}"/>`;
+  if (used > 0) body += `<rect y="${top}" width="${Math.max(used, height).toFixed(1)}" height="${height}" rx="${r}" fill="${fill}"/>`;
   if (g.elapsed !== null) {
-    const x = Math.min(width - 1.5, Math.max(0, (g.elapsed / 100) * width - 0.75));
-    body += `<rect x="${x.toFixed(1)}" width="1.5" height="${height}" fill="${SVG_TONE.none}"/>`;
+    const half = PACE_MARK.width / 2;
+    const x = Math.min(width - half, Math.max(half, (bound(g.elapsed) / 100) * width));
+    body += `<path d="M${(x - half).toFixed(1)} 0H${(x + half).toFixed(1)}L${x.toFixed(1)} ${top}Z" fill="${SVG_TONE.none}"/>`;
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${GAUGE_BOX}" viewBox="0 0 ${width} ${GAUGE_BOX}">${body}</svg>`;
 }
 
 // Character bar: solid up to the share used, a thin rule after; the elapsed time as ┃.
@@ -875,14 +909,14 @@ function contextSegment({ Box, Text, Svg }, mode, desktop) {
     }
     plain += 1 + n;
   }
-  const tip = [alt, trendWord()].filter(Boolean).join("\n");
+  const tip = { title: T.details.context, icon: WEATHER_ICONS[f.id](HEAD_ICON_COLOR ? "currentColor" : SVG_TONE.none), lead: [alt], body: [trendWord()] };
   return { key: "context", parts, tip, plain };
 }
 
 function gaugeSegment({ Box, Text, Svg }, mode, g) {
   const parts = [Text({ key: "l", dimColor: true, children: g.label })];
   let plain = g.label.length + 1 + g.value.length;
-  if (mode === "svg") parts.push(Svg({ key: "g", source: svgGauge(g), alt: T.gaugeAlt(g.label, g.value), width: GAUGE.width, height: GAUGE.height }));
+  if (mode === "svg") parts.push(Svg({ key: "g", source: svgGauge(g), alt: T.gaugeAlt(g.label, g.value), width: GAUGE.width, height: GAUGE_BOX }));
   if (mode === "text") {
     parts.push(textGauge(Box, Text, g));
     plain += 1 + TEXT_CELLS;
@@ -893,7 +927,7 @@ function gaugeSegment({ Box, Text, Svg }, mode, g) {
     parts.push(Text({ key: "d", dimColor: true, children: `· ${g.when}` }));
     plain += 3 + g.when.length;
   }
-  return { key: "gauge-" + g.kind, parts, tip: limitLines(g).join("\n"), plain };
+  return { key: "gauge-" + g.kind, parts, tip: limitTip(g), plain };
 }
 
 function cacheSegment({ Text, Svg }, mode, desktop, state) {
@@ -911,12 +945,14 @@ function cacheSegment({ Text, Svg }, mode, desktop, state) {
       plain += 3 + extra.length;
     }
   }
-  return { key: "cache", parts, tip: state.tip ?? "", plain };
+  const lines = (state.tip ?? "").split("\n").filter(Boolean);
+  const tip = lines.length ? { title: T.details.cacheShort, icon: ICONS.bolt(HEAD_ICON_COLOR ? "currentColor" : SVG_TONE.none), lead: lines.slice(0, 1), body: lines.slice(1) } : "";
+  return { key: "cache", parts, tip, plain };
 }
 
 function costSegment({ Text }) {
   const text = T.cost(cost);
-  return { key: "cost", parts: [Text({ key: "v", dimColor: true, children: text })], tip: costLines().join("\n"), plain: text.length };
+  return { key: "cost", parts: [Text({ key: "v", dimColor: true, children: text })], tip: { title: T.details.costTitle, icon: ICONS.coin(HEAD_ICON_COLOR ? "currentColor" : SVG_TONE.none), lead: costLines() }, plain: text.length };
 }
 
 function agentsSegment({ Text, Svg }, desktop) {
@@ -924,7 +960,7 @@ function agentsSegment({ Text, Svg }, desktop) {
   const parts = [];
   if (desktop) parts.push(iconOf(Svg, "i", "agents", "none", T.details.agentsTitle));
   parts.push(Text({ key: "v", children: text }));
-  return { key: "agents", parts, tip: agentLines().join("\n"), plain: text.length };
+  return { key: "agents", parts, tip: { title: T.details.agentsTitle, icon: ICONS.agents(HEAD_ICON_COLOR ? "currentColor" : SVG_TONE.none), lead: agentLines() }, plain: text.length };
 }
 
 // ---------- Drawing: the details' lines, shared by the hover cards and the popover ----------
@@ -935,6 +971,18 @@ function limitLines(g) {
   if (g.elapsed !== null) lines.push(T.details.pace(g.tone, Math.round(g.used - g.elapsed)));
   if (g.when) lines.push(T.details.resets(g.when, g.resetAt));
   return lines;
+}
+
+// The limit's hover card: the window as the title; the reading, the verdict, the reset dimmed.
+function limitTip(g) {
+  const elapsed = g.elapsed === null ? "" : T.percent(Math.round(g.elapsed));
+  return {
+    title: T.longLabels[g.kind] ?? g.label,
+    icon: ICONS.battery(HEAD_ICON_COLOR ? "currentColor" : SVG_TONE.none),
+    lead: [T.details.used(g.value, elapsed)],
+    body: g.elapsed !== null ? [T.details.pace(g.tone, Math.round(g.used - g.elapsed))] : [],
+    foot: g.when ? [T.details.resets(g.when, g.resetAt)] : [],
+  };
 }
 
 function costLines() {
@@ -993,8 +1041,27 @@ const STRIP_PAD = 1;
 // Accents for the card only (the strip stays neutral): readable on light and dark.
 const ACCENT = { context: "#3b82f6", limits: "#f59e0b", cache: "#f43f5e", saved: "#8AD51B", cost: "#8b5cf6", agents: "#ec4899", fast: "#f59e0b", alert: "#ef4444" };
 function svgBox(width, height, body) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" color="${NEUTRAL.icon}">${themeStyle()}${body}</svg>`;
 }
+
+// Light and dark: the drawings are images, so they follow the theme through a CSS media query
+// inside each SVG. The attributes keep a mid grey that reads on both, should a surface drop it.
+// Edit the light/dark pairs here.
+const THEME = {
+  track: { light: "rgba(0,0,0,0.08)", dark: "rgba(255,255,255,0.1)" },
+  hatchBack: { light: "rgba(0,0,0,0.03)", dark: "rgba(0,0,0,0.2)" },
+  hatchLine: { light: "rgba(0,0,0,0.3)", dark: "rgba(255,255,255,0.36)" },
+};
+// Title icons in light mode (HEAD_ICON_COLOR is the dark one).
+const HEAD_ICON_COLOR_LIGHT = "#3A3A3A";
+const NEUTRAL = { track: "rgba(127,127,127,0.2)", hatchBack: "rgba(127,127,127,0.06)", hatchLine: "rgba(127,127,127,0.5)", icon: "#8f8f8f" };
+function themeStyle() {
+  const rules = (mode) =>
+    `svg{color:${mode === "light" ? HEAD_ICON_COLOR_LIGHT : HEAD_ICON_COLOR ?? NEUTRAL.icon}}` +
+    Object.entries(THEME).map(([k, v]) => `.tw-${k}{fill:${v[mode]}}`).join("");
+  return `<style>${rules("dark")}@media (prefers-color-scheme: light){${rules("light")}}</style>`;
+}
+const themed = (k) => `fill="${NEUTRAL[k]}" class="tw-${k}"`;
 
 // Bars fill their slot, and the app stretches the drawing to it: drawn at about the slot's own
 // width (the card's inner width, ~340 px, as in Figma), the stretch is near 1, so round ends stay
@@ -1004,15 +1071,12 @@ function svgBox(width, height, body) {
 const CARD_BAR = { width: 340, height: 8 };
 const R = CARD_BAR.height / 2;
 const pct = (x) => ((bound(x) / 100) * CARD_BAR.width).toFixed(2);
-// Figma's dark card: track #3A3A3A; margin hatch #2E2E2E with #7A7A7A lines.
-const BAR_TRACK = "rgba(255,255,255,0.1)";
-const MARGIN_HATCH = { back: "rgba(0,0,0,0.2)", line: "rgba(255,255,255,0.36)" };
 
 function wideSvg(body, top = 0, bottom = 0) {
   const h = top + CARD_BAR.height + bottom;
   const w = CARD_BAR.width;
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><g transform="translate(0 ${top})">${body}</g></svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${themeStyle()}<g transform="translate(0 ${top})">${body}</g></svg>`,
     height: h,
   };
 }
@@ -1023,7 +1087,7 @@ function pill(id, inner) {
   const h = CARD_BAR.height;
   return (
     `<defs><clipPath id="${id}"><rect width="${CARD_BAR.width}" height="${h}" rx="${R}" ry="${R}"/></clipPath></defs>` +
-    `<rect width="${CARD_BAR.width}" height="${h}" rx="${R}" ry="${R}" fill="${BAR_TRACK}"/><g clip-path="url(#${id})">${inner}</g>`
+    `<rect width="${CARD_BAR.width}" height="${h}" rx="${R}" ry="${R}" ${themed("track")}/><g clip-path="url(#${id})">${inner}</g>`
   );
 }
 
@@ -1036,12 +1100,14 @@ function cardBar(share, color, top, bottom) {
 }
 
 // "/" diagonals at 45°, 1.2 px wide, 3.5 px apart along the bar.
+// A color, or a THEME key ("hatchBack", "hatchLine") that follows light and dark.
+const paint = (c) => (c in THEME ? themed(c) : `fill="${c}"`);
 function hatch(name, backs, line) {
   const step = 2.47;
   return (
     `<pattern id="${name}" width="${step}" height="${step}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
-    backs.map(([c, o]) => `<rect width="${step}" height="${step}" fill="${c}" fill-opacity="${o}"/>`).join("") +
-    `<rect width="1.2" height="${step}" fill="${line}"/></pattern>`
+    backs.map(([c, o]) => `<rect width="${step}" height="${step}" ${paint(c)} fill-opacity="${o}"/>`).join("") +
+    `<rect width="1.2" height="${step}" ${paint(line)}/></pattern>`
   );
 }
 
@@ -1053,7 +1119,7 @@ function limitBar(g, color, top, bottom) {
   const time = g.elapsed === null ? used : bound(g.elapsed);
   const id = "twl" + String(g.kind).replace(/[^a-z0-9]/gi, "");
   const defs =
-    `<defs>${hatch(id + "m", [[MARGIN_HATCH.back, 1]], MARGIN_HATCH.line)}` +
+    `<defs>${hatch(id + "m", [["hatchBack", 1]], "hatchLine")}` +
     `${hatch(id + "a", [["#000000", 0.35], [color, 0.3]], color)}</defs>`;
   let inner = "";
   if (time > used) inner += `<rect width="${pct(time)}" height="${h}" fill="url(#${id}m)"/>`;
@@ -1154,7 +1220,7 @@ function richCard(elements, gauges, cacheNow, now, width) {
     const f = forecastFor(cur.percent);
     const color = toneAccent(f.tone, ACCENT.context);
     const kids = [
-      head(D.context, ACCENT.context, short(cur.tokens), TEXT_TONE[f.tone], WEATHER_ICONS[f.id](HEAD_ICON_COLOR ?? color)),
+      head(D.context, ACCENT.context, short(cur.tokens), TEXT_TONE[f.tone], WEATHER_ICONS[f.id](HEAD_ICON_COLOR ? "currentColor" : color)),
       bar("bar", cardBar(cur.percent, color, 10, 4), T.contextAlt(T.weather[f.id], T.percent(cur.percent), short(cur.window))),
       note("w", D.ctxLine(T.percent(cur.percent), short(cur.window), T.weather[f.id])),
     ];
@@ -1174,7 +1240,7 @@ function richCard(elements, gauges, cacheNow, now, width) {
 
   // Limits: name and share, the bar with the elapsed time as a tick, one short line under.
   if (gauges.length > 0) {
-    const kids = [head(D.limits, ACCENT.limits, "", undefined, ICONS.battery(HEAD_ICON_COLOR ?? ACCENT.limits))];
+    const kids = [head(D.limits, ACCENT.limits, "", undefined, ICONS.battery(HEAD_ICON_COLOR ? "currentColor" : ACCENT.limits))];
     gauges.forEach((g, i) => {
       kids.push(line("r" + i, Text({ key: "l", children: T.longLabels[g.kind] ?? g.label }), toned(Text, "v", g.tone === "calm" ? "none" : g.tone, g.value, { weight: "semibold" }), { marginTop: 1 }));
       kids.push(bar("b" + i, limitBar(g, toneAccent(g.tone, ACCENT.limits), 8, 4), T.gaugeAlt(g.label, g.value)));
@@ -1188,7 +1254,7 @@ function richCard(elements, gauges, cacheNow, now, width) {
   {
     const tone = !cacheNow ? "none" : cacheNow.tone;
     const color = toneAccent(tone, ACCENT.cache);
-    const kids = [head(D.cacheShort, ACCENT.cache, "", undefined, ICONS.bolt(HEAD_ICON_COLOR ?? color))];
+    const kids = [head(D.cacheShort, ACCENT.cache, "", undefined, ICONS.bolt(HEAD_ICON_COLOR ? "currentColor" : color))];
     if (!cacheNow) kids.push(dim("off", D.cacheOff));
     else if (!cache) kids.push(dim("none", D.noCache));
     else {
@@ -1224,7 +1290,7 @@ function richCard(elements, gauges, cacheNow, now, width) {
 
   // Cost: the total; spent against what the cache saved, with a legend; the last prompt.
   {
-    const kids = [head(D.costTitle, ACCENT.cost, cost !== null ? T.cost(cost) : "", undefined, ICONS.coin(HEAD_ICON_COLOR ?? ACCENT.cost))];
+    const kids = [head(D.costTitle, ACCENT.cost, cost !== null ? T.cost(cost) : "", undefined, ICONS.coin(HEAD_ICON_COLOR ? "currentColor" : ACCENT.cost))];
     if (cost !== null && savedUsd >= 0.01) {
       kids.push(bar("split", splitBar(cost, savedUsd, ACCENT.cost, ACCENT.saved, 10, 10), D.costTitle));
       kids.push(legend("l1", ACCENT.cost, D.spentShort(approx(cost))));
@@ -1236,7 +1302,7 @@ function richCard(elements, gauges, cacheNow, now, width) {
       kids.push(Box({ key: "ah", marginTop: 1, flexDirection: "column", children: [line("a", Text({ key: "x", children: D.agentsTitle }), Text({ key: "n", bold: true, children: String(agents.length) }))] }));
       agentLines().forEach((l, j) => kids.push(dim("a" + j, l)));
     }
-    kids.push(Box({ key: "pr", marginTop: 1, children: [Text({ key: "t", size: "footnote", color: "rgba(148,148,148,0.5)", children: D.pricesShort })] }));
+    kids.push(Box({ key: "pr", marginTop: 1, children: [Text({ key: "t", size: "footnote", color: "rgba(128,128,128,0.75)", children: D.pricesShort })] }));
     sections.push(section("cost", kids));
   }
 
@@ -1328,7 +1394,7 @@ function drawBand(elements, surface, columns, now, toggle) {
         columnGap: 1,
         alignItems: "center",
         flexShrink: 0,
-        children: desktop && s.tip ? [...s.parts, hoverCard(Box, Text, s.tip)] : s.parts,
+        children: desktop && s.tip ? [...s.parts, hoverCard(elements, s.tip)] : s.parts,
       }),
     );
   });

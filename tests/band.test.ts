@@ -103,12 +103,21 @@ test("desktop: one strip without a frame, hover cards with the full lines", asyn
   const strip: any = await ui.find({ type: "Box", key: "strip" });
   expect(strip?.props?.borderStyle).toBeUndefined();
   const joined = hidden.join("\n");
-  expect(joined).toContain("Ліміт 5 годин: використано 32%, минуло 40% часу");
+  // The window is the card's title; the reading sits under it.
+  expect(hidden).toContain("Ліміт 5 годин");
+  expect(hidden).toContain("використано 32%, минуло 40% часу");
   expect(joined).toContain("У темпі: запас 8 п.");
   expect(joined).toContain("Скидання через 3 д 0 год.");
   // 59% used, 57% elapsed: 2 points ahead stays neutral.
   expect(joined).toContain("Майже в темпі: на 2 п. попереду часу.");
   expect(joined).toContain("Ясно · 11% з 1M");
+  // The time elapsed: a triangle above the bar, not a tick across the fill.
+  const gauges = ((await ui.findAll({ type: "Svg" })) as any[]).map((g) => String(g.props?.source ?? g.source ?? "")).filter((g) => g.includes('width="36"'));
+  expect(gauges.length).toBe(2);
+  for (const g of gauges) {
+    expect(g).toMatch(/<path d="M[\d.]+ 0H[\d.]+L[\d.]+ 4Z"/);
+    expect(g).not.toContain('width="1.5"');
+  }
 });
 
 test("desktop: Деталі shows the full card on hover, the strip keeps its height", async ($, on) => {
